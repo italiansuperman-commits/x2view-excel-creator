@@ -67,18 +67,65 @@ XLS files for importing tags into X2View. All files share the same 9-column form
 
 ---
 
+## Choosing a DataType from a vendor register table
+
+Every vendor Modbus manual states this per register, in one form or another —
+that's all the information needed to pick a row from the table above:
+
+| Manual says... | DataType | Registers consumed |
+|-----------------|----------|---------------------|
+| 16-bit, unsigned range (e.g. `0~25000`) | `Word` | 1 |
+| 16-bit, range includes negative values (e.g. `-100~1100`) | `Integer` | 1 |
+| 32-bit / "long" / "double", unsigned (e.g. diagnostic bitmask, kWh totalizer) | `DWord` | 2 |
+| 32-bit / "long" / "double", signed (e.g. real power in W that can go negative) | `Long` | 2 |
+| IEEE-754 float32 | `Float` | 2 |
+
+Notes learned from doing this twice:
+- A 32-bit point occupies **two consecutive registers**. Its `RegAddress` is the
+  *first* register; skip the second register number entirely (don't give it its
+  own row) — see `Error_Code` in `LevelTransmitter_Tags.xls` (0x2005 covers
+  0x2005–0x2006, so the next point starts at 0x2007, not 0x2006).
+- Scale factors (e.g. "value ×0.001 = m", "×0.01 = °C") and enums (e.g.
+  "0=Off, 1=High Alarm, 2=Low Alarm") have no dedicated column — put them in
+  **Description**. X2View points are raw register values; scaling/enum
+  interpretation happens on the X2View side, not in the import file.
+- If a vendor packs two fields into one register (high byte / low byte, as
+  MP-C does for `Condition` and `Data_Version_Device_Type`), it's still one
+  row/one register — explain the packing in Description rather than splitting
+  it into two rows.
+- Vendors don't always number registers in the order you'll want to read
+  them. Keep the XLS row order matching the vendor's register address order
+  (ascending), not the manual's narrative order — makes cross-checking against
+  the datasheet much faster later.
+
+---
+
 ## Files in this Repo
 
 | File | Device | Protocol | Points |
 |------|--------|----------|--------|
 | `Generator_Tags.xls` | Main Sub Generator 1 (10.1.4.12) | Modbus TCP | 28 |
+| `LevelTransmitter_Tags.xls` | MP-C Ultrasonic Level Transmitter (Supmea) | Modbus RTU | 32 |
 
 ---
 
-## Adding New Points
+## Adding New Points for a New Product
 
-1. Copy an existing XLS or create a new one with the 9-column header
-2. Follow the naming convention for the protocol
-3. Set RegAddress = Modbus address − 40000 (Modbus only)
-4. Instance Number = sequential from 0, unique per BACnet Object type
-5. Save as `.xls` (Excel 97-2003 format) for X2View compatibility
+1. Find the vendor's Modbus register table (usually a "Communication" or
+   "Modbus register address" section of the product manual).
+2. Pick the naming prefix from the **Naming Conventions** table based on the
+   product's actual wire protocol (TCP gateway vs. direct RTU vs. BACnet vs.
+   MQTT) — don't assume TCP by default.
+3. Copy an existing XLS with the closest-matching protocol as a starting
+   point, or create a new one with the 9-column header.
+4. For each register in the vendor table, add one row:
+   - `RegAddress` = Modbus address − 40000 (Modbus only; native register
+     address, e.g. `0x2001` → `8193`)
+   - `DataType` = per the table above, based on the sign/width the manual
+     states
+   - `Instance Number` = sequential from 0, unique per file
+   - `Description` = human-readable label + any scale factor/enum from the
+     manual
+5. Save as `.xls` (Excel 97-2003 format) — X2View does not import `.xlsx`.
+6. Add a row to **Files in this Repo** above.
+7. Commit and push so the pattern is available for the next product.
